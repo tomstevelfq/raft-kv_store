@@ -10,7 +10,7 @@ public:
     virtual uint64_t Term(uint64_t index) const=0;
     virtual std::vector<LogEntry> Slice(uint64_t lo,uint64_t hi)=0;
     virtual void Append(std::vector<LogEntry>&& entries)=0;
-    virtual void TruncateShffix(uint64_t from)=0;
+    virtual void TruncateSuffix(uint64_t from)=0;
 };
 
 class ISnapshotStore{

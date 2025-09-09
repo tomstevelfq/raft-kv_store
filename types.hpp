@@ -43,7 +43,7 @@ struct AppendEntriesReq{
     uint64_t prevLogTerm{0};
     std::vector<LogEntry> entries;
     uint64_t leaderCommit{0};
-    std::optional<std::string> readCtx;
+    std::string readCtx;
 };
 
 struct AppendEntriesResp{

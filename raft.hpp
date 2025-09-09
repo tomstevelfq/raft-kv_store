@@ -3,7 +3,8 @@
 #include"storage.hpp"
 #include"sm.hpp"
 #include"timer.hpp"
-#include"rpc_adapter.hpp"
+#include"rpc.hpp"
+#include"common.h"
 #include<atomic>
 #include<mutex>
 #include<condition_variable>
@@ -23,6 +24,11 @@ public:
     void HandleRequestVote(const RequestVoteReq& req, RequestVoteResp& resp);
     void HandleAppendEntries(const AppendEntriesReq& req,AppendEntriesResp& resp);
     void HandleInstallSnapshot(const InstallSnapshotReq& req,InstallSnapshotResp& resp);
+    
+    void RequestVote(int peer,const RequestVoteReq& req,RequestVoteResp& resp);
+    void AppendEntries(int peer,const AppendEntriesReq& req,AppendEntriesResp& resp);
+    void InstallSnapshot(int peer,const InstallSnapshotReq& req,InstallSnapshotResp& resp);
+    void resetElectionTimer();
 
 private:
     void becomeFollower(uint64_t newTerm,int leader=kNilNode);
@@ -65,6 +71,7 @@ private:
     std::mutex mtx_;
     std::condition_variable applyCv_;
     std::atomic<bool> running_{false};
+    std::shared_ptr<RPCServer> rpcServer;
 };
 
 std::shared_ptr<IRpcAdapter> MakeRpcAdapter(int my_id,const std::vector<int>& peers, const std::string& listen_addr);
@@ -75,6 +82,7 @@ RaftNode::RaftNode(int my_id,std::vector<int> peers,std::shared_ptr<IRaftStorage
         snaps_=storage_->OpenSnapshot();
         nextIndex_.resize(peers_.size(),log_->LastIndex()+1);
         matchIndex_.resize(peers_.size(),0);
+        rpcServer=std::make_shared<RPCServer>();
 }
 
 std::future<Status> RaftNode::Propose(const std::string& cmd){
@@ -91,15 +99,32 @@ std::future<ReadResult> RaftNode::ReadIndex(const std::string& ctx){
 
 void RaftNode::Start(){
     running_=true;
-    rpc_->BindHandlers(
-        [this](const RequestVoteReq& req,RequestVoteResp& resp){this->HandleRequestVote(req,resp);},
-        [this](const AppendEntriesReq& req,AppendEntriesResp& resp){this->HandleAppendEntries(req,resp);},
-        [this](const InstallSnapshotReq& req,InstallSnapshotResp& resp){this->HandleInstallSnapshot(req,resp);}
-    );
 
-    //
+    //注册各种rpc
+    rpcServer->register_function("RequestVote",this,&RaftNode::HandleRequestVote);
+    rpcServer->register_function("AppendEntries",this,&RaftNode::HandleAppendEntries);
+    rpcServer->register_function("InstallSnapshot",this,&RaftNode::HandleInstallSnapshot);
 
+    //周期心跳
+    timer_->Every(std::chrono::milliseconds(150),[this]{
+        heartbeatTick();
+    });
+
+    //随机选举超时，随机区间触发，避免选举冲突
+    resetElectionTimer();
+
+    //启动状态机应用线程
     std::thread([this]{applyLoop();}).detach();
+
+    std::cout<<"raft node "<<id_<<" started"<<std::endl;
+}
+
+void RaftNode::resetElectionTimer(){
+    int timeout=150+(rand()%150);
+    timer_->After(std::chrono::milliseconds(timeout),[this]{
+        electionTick();
+        resetElectionTimer();
+    });
 }
 
 void RaftNode::Stop(){
@@ -121,6 +146,15 @@ void RaftNode::HandleRequestVote(const RequestVoteReq& req, RequestVoteResp& res
     }
 }
 
+void RaftNode::RequestVote(int peer,const RequestVoteReq& req,RequestVoteResp& resp){
+    auto sock=peer;
+    auto[ok,j]=request(sock,"RequestVote",req);
+    if(!ok){
+        throw std::runtime_error("RequestVote failed to connect");
+    }
+    resp=j["result"].get<RequestVoteResp>();
+}
+
 void RaftNode::HandleAppendEntries(const AppendEntriesReq& req,AppendEntriesResp& resp){
     resp.term=currentTerm_;
     resp.success=false;
@@ -137,6 +171,15 @@ void RaftNode::HandleAppendEntries(const AppendEntriesReq& req,AppendEntriesResp
     resp.success=true;
 }
 
+void RaftNode::AppendEntries(int peer,const AppendEntriesReq& req,AppendEntriesResp& resp){
+    auto sock=peer;
+    auto [ok,j]=request(sock,"AppendEntries",req);
+    if(!ok){
+        throw std::runtime_error("AppendEntries failed to connect");
+    }
+    resp=j["result"].get<AppendEntriesResp>();
+}
+
 void RaftNode::HandleInstallSnapshot(const InstallSnapshotReq& req,InstallSnapshotResp& resp){
     resp.term=currentTerm_;
     if(req.term<currentTerm_){
@@ -146,6 +189,15 @@ void RaftNode::HandleInstallSnapshot(const InstallSnapshotReq& req,InstallSnapsh
         becomeFollower(req.term,req.leaderId);
     }
     //
+}
+
+void RaftNode::InstallSnapshot(int peer,const InstallSnapshotReq& req,InstallSnapshotResp& resp){
+    auto sock=peer;
+    auto [ok,j]=request(sock,"InstallSnapshot",req);
+    if(!ok){
+        throw std::runtime_error("AppendEntries failed to connect");
+    }
+    resp=j["result"].get<InstallSnapshotResp>();
 }
 
 void RaftNode::becomeFollower(uint64_t newTerm,int leader){

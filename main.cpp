@@ -1,5 +1,4 @@
 #include"raft.hpp"
-#include"rpc_adapter.hpp"
 #include"sm.hpp"
 #include"storage.hpp"
 #include<iostream>
@@ -69,8 +68,31 @@ public:
 };
 class SimpleTimer : public ITimer {
 public:
-    void After(std::chrono::milliseconds, std::function<void()>) override {}
-    void Every(std::chrono::milliseconds, std::function<void()>) override {}
+    SimpleTimer()=default;
+    ~SimpleTimer(){
+        stopAll();
+    }
+    void stopAll(){
+        running_=false;
+    }
+    void After(std::chrono::milliseconds delay, std::function<void()> fn) override {
+        std::thread([this,delay,fn]{
+            std::this_thread::sleep_for(delay);
+            if(running_){
+                fn();
+            }
+        }).detach();
+    }
+    void Every(std::chrono::milliseconds interval, std::function<void()> fn) override {
+        std::thread([this,interval,fn]{
+            while(running_){
+                std::this_thread::sleep_for(interval);
+                if(running_) fn();
+            }
+        }).detach();
+    }
+private:
+    std::atomic<bool> running_{true};
 };
 
 int main(int argc, char** argv) {

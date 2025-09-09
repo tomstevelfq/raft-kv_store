@@ -1,5 +1,6 @@
 #pragma once
 #include"json.hpp"
+#include"types.hpp"
 #include<iostream>
 #include<fstream>
 #include<vector>
@@ -33,6 +34,8 @@ struct Task{
     std::vector<FileItem> files;
 };
 
+// to_json 和 from_json 是 nlohmann::json 库里用来定义自定义类型与 JSON 之间转换的函数。它们的作用是让你可以把 C++ 的自定义结构体直接序列化成 JSON，或者从 JSON 反序列化回 C++ 对象。
+
 // 先为 FileItem 定义
 inline void to_json(json& j, const FileItem& f) {
     j = json{
@@ -49,6 +52,106 @@ inline void from_json(const json& j, FileItem& f) {
     j.at("filepath").get_to(f.filepath);
     j.at("content").get_to(f.content);
 }
+
+//RequestVoteResp json序列化
+inline void to_json(json& j, const RequestVoteResp& r) {
+    j = json{
+        {"term", r.term},
+        {"voteGranted", r.voteGranted}
+    };
+}
+
+inline void from_json(const json& j, RequestVoteResp& r) {
+    j.at("term").get_to(r.term);
+    j.at("voteGranted").get_to(r.voteGranted);
+}
+
+//AppendEntriesResp json序列化
+inline void to_json(json& j, const AppendEntriesResp& r) {
+    j = json{
+        {"term", r.term},
+        {"success", r.success},
+        {"conflictIndex", r.conflictIndex},
+        {"conflictTerm", r.conflictTerm},
+        {"readCtxAck", r.readCtxAck}
+    };
+}
+
+inline void from_json(const json& j, AppendEntriesResp& r) {
+    j.at("term").get_to(r.term);
+    j.at("success").get_to(r.success);
+    j.at("conflictIndex").get_to(r.conflictIndex);
+    j.at("conflictTerm").get_to(r.conflictTerm);
+    j.at("readCtxAck").get_to(r.readCtxAck);
+}
+
+//InstallSnapshotResp json序列化
+inline void to_json(json& j, const InstallSnapshotResp& r) {
+    j = json{
+        {"term", r.term}
+    };
+}
+
+inline void from_json(const json& j, InstallSnapshotResp& r) {
+    j.at("term").get_to(r.term);
+}
+
+//RequestVoteReq json序列化
+inline void to_json(json& j, const RequestVoteReq& r) {
+    j = json{
+        {"term", r.term},
+        {"candidate", r.candidate},
+        {"lastLogIndex", r.lastLogIndex},
+        {"lastLogTerm", r.lastLogTerm}
+    };
+}
+
+inline void from_json(const json& j, RequestVoteReq& r) {
+    j.at("term").get_to(r.term);
+    j.at("candidate").get_to(r.candidate);
+    j.at("lastLogIndex").get_to(r.lastLogIndex);
+    j.at("lastLogTerm").get_to(r.lastLogTerm);
+}
+
+// LogEntry序列化
+inline void to_json(json& j, const LogEntry& e) {
+    j = json{
+        {"index", e.index},
+        {"term", e.term},
+        {"command", e.command}
+    };
+}
+
+// LogEntry反序列化
+inline void from_json(const json& j, LogEntry& e) {
+    j.at("index").get_to(e.index);
+    j.at("term").get_to(e.term);
+    j.at("command").get_to(e.command);
+}
+
+//AppendEntriesReq json序列化
+inline void to_json(json& j, const AppendEntriesReq& r) {
+    j = json{
+        {"term", r.term},
+        {"leaderId", r.leaderId},
+        {"prevLogIndex", r.prevLogIndex},
+        {"prevLogTerm", r.prevLogTerm},
+        {"entries", r.entries},       // 依赖 LogEntry 已经有 to_json
+        {"leaderCommit", r.leaderCommit},
+        {"readCtx", r.readCtx}
+    };
+}
+
+inline void from_json(const json& j, AppendEntriesReq& r) {
+    j.at("term").get_to(r.term);
+    j.at("leaderId").get_to(r.leaderId);
+    j.at("prevLogIndex").get_to(r.prevLogIndex);
+    j.at("prevLogTerm").get_to(r.prevLogTerm);
+    j.at("entries").get_to(r.entries);   // 依赖 LogEntry 已经有 from_json
+    j.at("leaderCommit").get_to(r.leaderCommit);
+    j.at("readCtx").get_to(r.readCtx);
+}
+
 
 // 再为 Task 定义（依赖于 FileItem 的定义）
 inline void to_json(json& j, const Task& task) {

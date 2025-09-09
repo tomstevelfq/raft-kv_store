@@ -21,9 +21,9 @@ public:
     void Start();
     void Stop();
 
-    void HandleRequestVote(const RequestVoteReq& req, RequestVoteResp& resp);
-    void HandleAppendEntries(const AppendEntriesReq& req,AppendEntriesResp& resp);
-    void HandleInstallSnapshot(const InstallSnapshotReq& req,InstallSnapshotResp& resp);
+    RequestVoteResp HandleRequestVote(const RequestVoteReq& req);
+    AppendEntriesResp HandleAppendEntries(const AppendEntriesReq& req);
+    InstallSnapshotResp HandleInstallSnapshot(const InstallSnapshotReq& req);
     
     void RequestVote(int peer,const RequestVoteReq& req,RequestVoteResp& resp);
     void AppendEntries(int peer,const AppendEntriesReq& req,AppendEntriesResp& resp);
@@ -31,6 +31,8 @@ public:
     void resetElectionTimer();
 
 private:
+    int logIndex();
+    int logTerm(int index);
     void becomeFollower(uint64_t newTerm,int leader=kNilNode);
     void becomeCandidate();
     void becomeLeader();
@@ -132,18 +134,28 @@ void RaftNode::Stop(){
     applyCv_.notify_all();
 }
 
-void RaftNode::HandleRequestVote(const RequestVoteReq& req, RequestVoteResp& resp){
+RequestVoteResp RaftNode::HandleRequestVote(const RequestVoteReq& req){
+    RequestVoteResp resp;
     resp.term=currentTerm_;
     resp.voteGranted=false;
-    if(req.term<currentTerm_)return;
+    if(req.term<currentTerm_) return resp;
     if(req.term>currentTerm_){
         becomeFollower(req.term,kNilNode);
+    }
+
+    if(votedFor_!=kNilNode&&voteFor_!=req.candidateId){
+        resp.voteGranted=false;
+        return resp;
     }
 
     if(logUpToDate(req.lastLogIndex,req.lastLogTerm)){
         votedFor_=req.candidate;
         resp.voteGranted=true;
+
+        //持久化投票信息
+        //persistVote();
     }
+    return resp;
 }
 
 void RaftNode::RequestVote(int peer,const RequestVoteReq& req,RequestVoteResp& resp){
@@ -155,11 +167,12 @@ void RaftNode::RequestVote(int peer,const RequestVoteReq& req,RequestVoteResp& r
     resp=j["result"].get<RequestVoteResp>();
 }
 
-void RaftNode::HandleAppendEntries(const AppendEntriesReq& req,AppendEntriesResp& resp){
+AppendEntriesResp RaftNode::HandleAppendEntries(const AppendEntriesReq& req){
+    AppendEntriesResp resp;
     resp.term=currentTerm_;
     resp.success=false;
     if(req.term<currentTerm_){
-        return;
+        return resp;
     }
 
     if(req.term>currentTerm_){
@@ -167,8 +180,43 @@ void RaftNode::HandleAppendEntries(const AppendEntriesReq& req,AppendEntriesResp
     }
 
     leaderId_=req.leaderId;
-    //
+    
+    //检查日志一致性
+    if(req.prevLogIndex>logIndex()||logTerm(req.prevLogIndex)!=req.prevLogTerm){
+        resp.success=false;
+        return resp;
+    }
+
+    //日志一致，截断并追加新日志条目
+    int startIdx=req.prevLogIndex+1;
+    if(startIdx<logIndex()){
+        log_=std::vector<LogEntry>(log_.begin(),log_begin()+startIdx);
+    }
+
+    //追加日志条目
+    for(int i=0;i<req.entries.size();i++){
+        log_.push_back(entry);
+    }
+
+    //更新提交索引
+    if(req.leaderCommit>commitIndex_){
+        commitIndex_=std::min(req.leaderCommit,logIndex());
+    }
     resp.success=true;
+    return resp;
+}
+
+//当前日志最后位置索引
+int RaftNode::logIndex(){
+    return log_.size()-1;
+}
+
+//返回对应日志条目的任期
+int RaftNode::logTerm(int index){
+    if(index<0||index>=log_.size()){
+        return -1;
+    }
+    return log_[index].term;
 }
 
 void RaftNode::AppendEntries(int peer,const AppendEntriesReq& req,AppendEntriesResp& resp){
@@ -180,15 +228,22 @@ void RaftNode::AppendEntries(int peer,const AppendEntriesReq& req,AppendEntriesR
     resp=j["result"].get<AppendEntriesResp>();
 }
 
-void RaftNode::HandleInstallSnapshot(const InstallSnapshotReq& req,InstallSnapshotResp& resp){
+InstallSnapshotResp RaftNode::HandleInstallSnapshot(const InstallSnapshotReq& req){
+    InstallSnapshotResp resp;
     resp.term=currentTerm_;
     if(req.term<currentTerm_){
-        return;
+        return resp;
     }
     if(req.term>currentTerm_){
         becomeFollower(req.term,req.leaderId);
     }
-    //
+    
+
+    leaderId_=req.leaderId;//更新领导者id
+    if(req.lastIncludeIndex>=logIndex()){
+        
+    }
+    return resp;
 }
 
 void RaftNode::InstallSnapshot(int peer,const InstallSnapshotReq& req,InstallSnapshotResp& resp){

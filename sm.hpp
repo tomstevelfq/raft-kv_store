@@ -13,9 +13,23 @@ public:
 
 class KvStateMachine:public IStateMachine{
 public:
-    Status Apply(uint64_t,const std::string& command)override{
-        (void)command;
-        return{true,{}};
+    Status Apply(uint64_t index, const std::string& command) override {
+        // 假设命令格式是 "PUT key value"
+        std::istringstream ss(command);
+        std::string op, key, value;
+        ss >> op >> key >> value;
+
+        std::lock_guard<std::mutex> lock(mtx_);
+        if (op == "PUT") {
+            map_[key] = value;  // 执行键值对的插入或更新操作
+        } else if (op == "GET") {
+            if (map_.find(key) != map_.end()) {
+                return {true, map_[key]};  // 返回值
+            } else {
+                return {false, "Key not found"};
+            }
+        }
+        return {true, {}};
     }
 
     std::string TakeSnapshot(uint64_t,uint64_t)override{

@@ -55,17 +55,6 @@ public:
     Data LoadLatest() override { return data_; }
     Data data_{};
 };
-class MemStorage : public IRaftStorage {
-public:
-    void PersistHardState(uint64_t t, int v) override { term=t; voted=v; }
-    void PersistEntries(const std::vector<LogEntry>&) override {}
-    void CompactTo(uint64_t idx, uint64_t term) override {
-        (void)idx; (void)term; /* no-op in memory */
-    }
-    std::unique_ptr<ILog> OpenLog() override { return std::make_unique<MemLog>(); }
-    std::unique_ptr<ISnapshotStore> OpenSnapshot() override { return std::make_unique<MemSnap>(); }
-    uint64_t term{0}; int voted{kNilNode};
-};
 class SimpleTimer : public ITimer {
 public:
     SimpleTimer()=default;

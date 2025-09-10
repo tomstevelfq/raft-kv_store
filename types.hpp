@@ -68,3 +68,13 @@ struct InstallSnapshotResp{
     uint64_t term{0};
 };
 
+struct ClientRequest {
+    std::string operation;  // 操作类型（例如：PUT, GET）
+    std::string key;        // 键
+    std::string value;      // 值（仅在PUT操作时使用）
+};
+
+struct ClientResponse {
+    bool success;           // 操作是否成功
+    std::string message;    // 成功或失败的消息
+};
